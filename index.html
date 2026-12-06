@@ -143,6 +143,8 @@ button, input { font: inherit; color: inherit; }
 .trk { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .trk.changed { border-color: var(--late); color: var(--late); }
 .more { width: 100%; margin-top: 12px; }
+#earlier { margin: 12px 0 0; }
+.trip.past { opacity: .6; }
 footer { color: var(--muted); font-size: 12px; margin-top: 24px; text-align: center; }
 footer a { color: inherit; }
 </style>
@@ -204,6 +206,7 @@ footer a { color: inherit; }
   <div id="direct"></div>
   <div id="alldeps"></div>
   <div id="past"></div>
+  <button class="secondary more" id="earlier" hidden>Frühere Verbindungen</button>
   <div id="results"></div>
   <button class="secondary more" id="later" hidden>Spätere Verbindungen</button>
 
@@ -227,7 +230,7 @@ const DEFAULT_FAVS = [
 ];
 
 const $ = (id) => document.getElementById(id);
-const state = { from: null, to: null, mode: "now", nextCursor: null, activeFav: null, refreshTimer: null, openTrips: new Set(), msgsOpen: false };
+const state = { from: null, to: null, mode: "now", nextCursor: null, prevCursor: null, shown: new Set(), activeFav: null, refreshTimer: null, openTrips: new Set(), msgsOpen: false };
 
 // ---------- Speicher (localStorage, mit Fallback) ----------
 function load(key, fallback) {
@@ -508,9 +511,11 @@ document.querySelectorAll(".seg").forEach((b) => b.addEventListener("click", () 
 
 // ---------- Suche ----------
 $("search").addEventListener("click", () => search());
-$("later").addEventListener("click", () => search(state.nextCursor));
+$("later").addEventListener("click", () => search(state.nextCursor, "next"));
+$("earlier").addEventListener("click", () => search(state.prevCursor, "prev"));
 
-async function search(cursor) {
+// cursor/dir: Blättern über die Transitous-Seiten (nextPageCursor = später, previousPageCursor = früher)
+async function search(cursor, dir) {
   if (!state.from || !state.to) { $("status").textContent = "Bitte Start und Ziel aus der Liste wählen."; return; }
   clearTimeout(state.refreshTimer);
   // Laufnummer: startet inzwischen eine neuere Suche, wird die Antwort dieser Suche verworfen
@@ -525,7 +530,7 @@ async function search(cursor) {
     if (state.mode === "arr") params.arriveBy = "true";
   }
   $("status").textContent = "Suche läuft …";
-  if (!cursor) { $("results").innerHTML = ""; $("direct").innerHTML = ""; $("alldeps").innerHTML = ""; $("later").hidden = true; }
+  if (!cursor) { $("results").innerHTML = ""; $("direct").innerHTML = ""; $("alldeps").innerHTML = ""; $("later").hidden = true; $("earlier").hidden = true; }
   try {
     // Bei „Jetzt“ zusätzlich die letzten 45 Minuten abfragen, um bereits abgefahrene Verbindungen zu zeigen
     const showPast = !cursor && state.mode === "now";
@@ -553,14 +558,22 @@ async function search(cursor) {
       if (my !== state.searchSeq) return;
       state.rmv = rmv;
       renderMeldungen();
-      renderPast(showPast ? pastPlan : null, plan);
+      const pastShown = renderPast(showPast ? pastPlan : null, plan);
+      // Bereits angezeigte Verbindungen merken, damit Früher/Später keine Duplikate einfügt
+      state.shown = new Set(pastShown.map(tripKey));
       if (state.mode !== "arr") renderDirect(params.time ? new Date(params.time) : new Date(), plan);
       else { state.directKey = null; $("direct").innerHTML = ""; $("alldeps").innerHTML = ""; }
     }
-    const its = (plan.itineraries || []).map(applyRmvRealtime);
-    state.nextCursor = plan.nextPageCursor || null;
-    $("results").insertAdjacentHTML("beforeend", its.map((it) => tripHtml(it)).join(""));
-    $("later").hidden = !state.nextCursor || !its.length;
+    const all = (plan.itineraries || []).map(applyRmvRealtime);
+    const its = all.filter((it) => !state.shown.has(tripKey(it)));
+    its.forEach((it) => state.shown.add(tripKey(it)));
+    const now = Date.now();
+    const html = its.map((it) => tripHtml(it, new Date(firstRide(it).startTime).getTime() < now)).join("");
+    if (dir !== "prev") state.nextCursor = plan.nextPageCursor || null;
+    if (dir !== "next") state.prevCursor = plan.previousPageCursor || null;
+    $("results").insertAdjacentHTML(dir === "prev" ? "afterbegin" : "beforeend", html);
+    if (dir !== "prev") $("later").hidden = !state.nextCursor || !all.length;
+    if (dir !== "next") $("earlier").hidden = !state.prevCursor || !all.length;
     const stand = hm(new Date().toISOString());
     $("status").textContent = its.length || cursor
       ? `${state.from.name} → ${state.to.name} · Stand ${stand}`
@@ -575,7 +588,7 @@ async function search(cursor) {
 function firstRide(it) { return it.legs.find((l) => l.mode !== "WALK") || it.legs[0]; }
 function renderPast(pastPlan, plan) {
   const box = $("past");
-  if (!pastPlan) { box.innerHTML = ""; return; }
+  if (!pastPlan) { box.innerHTML = ""; return []; }
   const now = Date.now();
   const sig = (it) => { const f = firstRide(it); return `${f.routeShortName || f.displayName}|${f.scheduledStartTime || f.startTime}`; };
   const current = new Set((plan.itineraries || []).map(sig));
@@ -586,6 +599,7 @@ function renderPast(pastPlan, plan) {
     ? `<div class="past-h"><span>Schon abgefahren</span><span>so pünktlich lief es</span></div>` + `<div class="pastlist">${past.map(pastRowHtml).join("")}</div>` +
       `<div class="legend"><span><i style="background:var(--ok)"></i>pünktlich</span><span><i style="background:#e6a100"></i>2–5 min</span><span><i style="background:var(--late)"></i>über 5 min</span><span><i style="background:var(--line)"></i>keine Echtzeit</span></div><div class="past-h"><span>Nächste Verbindungen</span></div>`
     : "";
+  return past;
 }
 
 // Direkte Abfahrten an der Starthaltestelle. Der Routenplaner lässt Fahrten weg, die früher
