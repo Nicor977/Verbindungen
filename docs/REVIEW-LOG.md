@@ -3,6 +3,17 @@
 Neueste oben. Dient für Nachprüfungen, ohne Diffs erneut abzurufen.
 
 ## Gesamt-Review (kein PR) – Code-Stand `main`
+- Datum: 2026-12-28 · Geprüfter Stand: `ebfba17` (nach PR #5 und PR #6; index.html, sw.js, worker/worker.js, start-verbindungen.bat)
+- Empfehlung: 🟡 nutzbar, kein Blocker; zwei wichtige Befunde (einer davon neu durch PR #6)
+- Offene Befunde:
+  - [ ] 🟠 `index.html:742` `tripKey()` (seit PR #6 auch zum Entfernen von Duplikaten): Schlüssel ist nur die erste Fahrt (Linie + Planabfahrt). Zwei Verbindungen mit derselben ersten Fahrt, aber anderem Weiter-/Umstieg, gelten als gleich; die zweite wird nicht angezeigt (Zeile 568). Geprüft mit Transitous: Mainz Hbf → Frankfurt Südbahnhof, 29.12. 08:30, zwei Verbindungen ab Tram 9 08:54; die schnellere (Ankunft 09:52) fehlt. Vorschlag: alle Fahrten in den Schlüssel aufnehmen.
+  - [ ] 🟠 `index.html:533`: Die minütliche Aktualisierung leert Verbindungen, „Direkt ab“ und „Alle Abfahrten“ sofort und füllt sie erst nach den Antworten (bei hängendem RMV bis 8 s) wieder. Die Seite schrumpft, die Scrollposition springt nach oben, aufgeklappte Details verschwinden kurz. Vorschlag: bei Aktualisierung (kein Nutzer-Tipp) alten Inhalt stehen lassen und erst beim Rendern ersetzen.
+  - [ ] 🔵 `index.html:546`: Auch 400 löst `refreshPlace()` aus. Transitous antwortet 400 bei „Ab/An“-Zeit außerhalb des Fahrplanfensters (z. B. in 3 Monaten), unbekannte IDs geben 404. Folge: 2 unnötige Geocode-Abfragen, im Pech wird eine gemerkte ID auf eine gleichnamige andere Haltestelle umgestellt, und der Fehlertext nennt „Internetverbindung prüfen“. Vorschlag: nur bei 404 erneuern, Servertext (`error`) anzeigen (siehe I-006).
+  - Aus dem Review vom 2026-11-15 weiter offen (Zeilen verschoben): leeres Zeitfeld (jetzt Zeile 529, wirft vor dem `try`), RMV-Wartezeit (557, I-001), „Nur Deutschlandticket“ bei „Direkt ab“ (I-002), Aktualisierung bei verstecktem Tab bzw. nach Blättern (I-003).
+- Geprüft ohne Befund: PR #6 „Frühere Verbindungen“ (Cursor je Richtung, Einfügen oben, Knöpfe), Laufnummer `searchSeq` (PR #5), `innerHTML`-Stellen weiter über `esc()`/`htmlToText()`, Zeitformat um Mitternacht und bei Zeitumstellung (`berlinParts` liefert 00:05 statt 24:05), Worker (Schlüssel, Whitelist, Anfragegrenze), Service Worker.
+- Nach IMPROVEMENTS.md verschoben: I-008, I-009
+
+## Gesamt-Review (kein PR) – Code-Stand `main`
 - Datum: 2026-11-15 · Geprüfter Stand: `e7ebfdd` (index.html, sw.js, worker/worker.js, start-verbindungen.bat)
 - Empfehlung: 🟡 nutzbar; die drei wichtigen Befunde sind behoben (Test lokal im Browser, 2026-11-15), offen sind nur 🔵-Punkte
 - Offene Befunde:

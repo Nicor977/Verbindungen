@@ -1,6 +1,6 @@
 # Architektur – Verbindungen Rhein-Main (IDEA-023)
 
-Stand: 2026-11-15 · Quelle: GitHub `Nicor977/Verbindungen`, Branch `main`, Commit `e7ebfdd`
+Stand: 2026-12-28 · Quelle: GitHub `Nicor977/Verbindungen`, Branch `main`, Commit `ebfba17`
 Nicht belegte Angaben sind mit (unverifiziert) markiert.
 
 ## Zweck
@@ -22,7 +22,7 @@ Kein eigener Server, keine Datenbank. Hosting: GitHub Pages (`main`, Root).
 ## Module
 | Pfad | Verantwortung | Abhängig von |
 |---|---|---|
-| `index.html` | Gesamte App: HTML, CSS und JavaScript in einer Datei (~750 Zeilen). Suche, Favoriten, Darstellung, RMV-Abgleich | Transitous API, RMV-Proxy, localStorage |
+| `index.html` | Gesamte App: HTML, CSS und JavaScript in einer Datei (~800 Zeilen). Suche, Favoriten, Darstellung, RMV-Abgleich | Transitous API, RMV-Proxy, localStorage |
 | `sw.js` | Service Worker: App-Hülle cachen (`verbindungen-v2`), network-first mit `cache: "no-cache"` | – |
 | `manifest.webmanifest`, `icon*.png`, `icon.svg` | PWA-Metadaten und Icons („Zum Home-Bildschirm“) | – |
 | `worker/worker.js` | Cloudflare Worker als RMV-Proxy: CORS, Whitelist der Dienste, Schlüssel anhängen | Cloudflare, RMV HAPI |
@@ -31,7 +31,7 @@ Kein eigener Server, keine Datenbank. Hosting: GitHub Pages (`main`, Root).
 
 ## Datenfluss
 1. Nutzer wählt Von/Nach (Haltestellensuche über Transitous) oder tippt eine Favoriten-Strecke.
-2. `search()` → `api()` → Transitous `/plan` (Modi bei „Nur Deutschlandticket“ auf `DTICKET_MODES` beschränkt).
+2. `search()` → `api()` → Transitous `/plan` (Modi bei „Nur Deutschlandticket“ auf `DTICKET_MODES` beschränkt). Laufnummer `state.searchSeq` verwirft veraltete Antworten. Bei 4xx erneuert `refreshPlace()` die Haltestellen-IDs über den Namen und versucht es einmal neu. Blättern: „Spätere“/„Frühere Verbindungen“ über `nextPageCursor`/`previousPageCursor`; `state.shown` (Schlüssel `tripKey`) verhindert doppelte Einträge.
 3. Parallel: `rmvMessages()` / `rmvTrip()` → Worker `/trip` mit Koordinaten → RMV-Meldungen je Abschnitt, per Linie zugeordnet; `applyRmvRealtime()` ergänzt Verspätungen, wo Transitous keine Echtzeit hat.
 4. Zusätzlich: abgefahrene Verbindungen (`renderPast`), direkte Fahrten (`renderDirect`) und alle Abfahrten (`departures`, `renderAllDeps`).
 5. Ausgabe als HTML-Strings über `innerHTML`; Fremdtexte laufen durch `esc()`.
@@ -48,7 +48,8 @@ Kein eigener Server, keine Datenbank. Hosting: GitHub Pages (`main`, Root).
 - `worker/worker.js`: Schlüssel-Schutz (`RMV_KEY` nur als Secret, `accessId` aus der Anfrage wird verworfen), Whitelist `ERLAUBTE_DIENSTE` und `ERLAUBTE_HERKUNFT`. Dazu die Anfragegrenze `MAX_PRO_MINUTE` je IP (nur im Arbeitsspeicher). Jede Lockerung kann den Schlüssel für Dritte nutzbar machen.
 - `index.html`, alle `innerHTML`-Stellen (13): Texte aus Transitous/RMV müssen durch `esc()` bzw. `htmlToText()` laufen (XSS).
 - `index.html`, Zeit- und Zeitzonenlogik (`berlinParts`, `hm`, `minutes`, `TZ`): Fehler wirken sich auf alle angezeigten Zeiten aus, besonders um Mitternacht und bei Zeitumstellung.
-- `index.html`, Zuordnung RMV ↔ Transitous (`rmvForLeg`, `applyRmvRealtime`, `tripKey`): falsche Zuordnung zeigt falsche Verspätungen oder Meldungen.
+- `index.html`, Zuordnung RMV ↔ Transitous (`rmvForLeg`, `applyRmvRealtime`): falsche Zuordnung zeigt falsche Verspätungen oder Meldungen.
+- `index.html`, `tripKey`: dient für offene Details und seit PR #6 zum Entfernen von Duplikaten; ein zu grober Schlüssel blendet echte Verbindungen aus.
 - `sw.js`: Cache-Name und Strategie entscheiden, ob Updates beim Nutzer ankommen.
 
 ## Offene Fragen
