@@ -515,7 +515,8 @@ $("later").addEventListener("click", () => search(state.nextCursor, "next"));
 $("earlier").addEventListener("click", () => search(state.prevCursor, "prev"));
 
 // cursor/dir: Blättern über die Transitous-Seiten (nextPageCursor = später, previousPageCursor = früher)
-async function search(cursor, dir) {
+// auto: automatische Aktualisierung; die alte Liste bleibt stehen, bis die neue fertig ist (kein Springen)
+async function search(cursor, dir, auto) {
   if (!state.from || !state.to) { $("status").textContent = "Bitte Start und Ziel aus der Liste wählen."; return; }
   clearTimeout(state.refreshTimer);
   // Laufnummer: startet inzwischen eine neuere Suche, wird die Antwort dieser Suche verworfen
@@ -530,7 +531,7 @@ async function search(cursor, dir) {
     if (state.mode === "arr") params.arriveBy = "true";
   }
   $("status").textContent = "Suche läuft …";
-  if (!cursor) { $("results").innerHTML = ""; $("direct").innerHTML = ""; $("alldeps").innerHTML = ""; $("later").hidden = true; $("earlier").hidden = true; }
+  if (!cursor && !auto) { $("results").innerHTML = ""; $("direct").innerHTML = ""; $("alldeps").innerHTML = ""; $("later").hidden = true; $("earlier").hidden = true; }
   try {
     // Bei „Jetzt“ zusätzlich die letzten 45 Minuten abfragen, um bereits abgefahrene Verbindungen zu zeigen
     const showPast = !cursor && state.mode === "now";
@@ -571,6 +572,7 @@ async function search(cursor, dir) {
     const html = its.map((it) => tripHtml(it, new Date(firstRide(it).startTime).getTime() < now)).join("");
     if (dir !== "prev") state.nextCursor = plan.nextPageCursor || null;
     if (dir !== "next") state.prevCursor = plan.previousPageCursor || null;
+    if (!cursor) $("results").innerHTML = "";
     $("results").insertAdjacentHTML(dir === "prev" ? "afterbegin" : "beforeend", html);
     if (dir !== "prev") $("later").hidden = !state.nextCursor || !all.length;
     if (dir !== "next") $("earlier").hidden = !state.prevCursor || !all.length;
@@ -578,7 +580,7 @@ async function search(cursor, dir) {
     $("status").textContent = its.length || cursor
       ? `${state.from.name} → ${state.to.name} · Stand ${stand}`
       : "Keine Verbindungen gefunden.";
-    if (state.mode === "now" && !cursor) state.refreshTimer = setTimeout(() => search(), 60000);
+    if (state.mode === "now" && !cursor) state.refreshTimer = setTimeout(() => search(null, null, true), 60000);
   } catch (err) {
     if (my !== state.searchSeq) return;
     $("status").textContent = `Fehler: ${err.message}. Internetverbindung prüfen und nochmal versuchen.`;
@@ -739,7 +741,13 @@ function tripHtml(it, isPast) {
   </div>
   <div class="legs">${it.legs.map(legHtml).join("")}</div></details>`;
 }
-function tripKey(it) { const f = firstRide(it); return `${f.routeShortName || f.displayName}|${f.scheduledStartTime || f.startTime}`; }
+// Schlüssel aus allen Fahrten (Linie + Planabfahrt): Verbindungen mit gleicher erster Fahrt, aber anderem
+// Weiterweg, sind verschiedene Verbindungen und dürfen beim Entfernen von Duplikaten nicht wegfallen
+function tripKey(it) {
+  const rides = it.legs.filter((l) => l.mode !== "WALK");
+  return (rides.length ? rides : it.legs.slice(0, 1))
+    .map((l) => `${l.routeShortName || l.displayName}|${l.scheduledStartTime || l.startTime}`).join(">");
+}
 
 function legHtml(l, i, legs) {
   if (l.mode === "WALK") {
@@ -786,7 +794,7 @@ $("meldungen").addEventListener("toggle", (e) => { if (e.target.id === "mbox") s
 
 // ---------- Start ----------
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && state.mode === "now" && state.from && state.to) search();
+  if (document.visibilityState === "visible" && state.mode === "now" && state.from && state.to) search(null, null, true);
 });
 renderFavs();
 if (favs.length) { state.activeFav = 0; setPlace("from", favs[0].from); setPlace("to", favs[0].to); renderFavs(); search(); }
